@@ -206,7 +206,7 @@ private class SessionEngine(
                 val command = input["command"]?.takeIf { it is JsonPrimitive }?.jsonPrimitive?.takeIf { it.isString }?.content
                 val arguments = input["arguments"]?.takeIf { it is JsonObject }?.jsonObject
                 if (command == null || arguments == null) {
-                    releaseId(id); emitError(id, null, CliFailure(ExitCode.USAGE, "command must be a string and arguments must be an object")); continue
+                    releaseId(id); emitError(id, null, CliFailure(ExitCode.USAGE, sessionInputShapeIssue(input)!!)); continue
                 }
                 try { validateArguments(command, arguments) } catch (error: Throwable) {
                     releaseId(id); emitError(id, null, RootCommand.failure(error)); continue
@@ -832,4 +832,19 @@ internal fun JsonObject.intArgument(command: String, key: String): Int? = intege
 internal fun JsonObject.booleanArgument(command: String, key: String): Boolean? = this[key]?.let { element ->
     (element as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
         ?: throw CliFailure(ExitCode.USAGE, "$command argument '$key' must be a boolean")
+}
+
+/**
+ * Why a session input line's `command` or `arguments` is unusable, or null when both are. Each names
+ * the field at fault: a command with nothing to pass still needs `"arguments": {}`, and one message
+ * covering both fields left callers guessing which was wrong.
+ */
+internal fun sessionInputShapeIssue(input: JsonObject): String? {
+    val command = input["command"]
+    if (command !is JsonPrimitive || !command.isString) return "command must be a string"
+    return when (input["arguments"]) {
+        null -> "arguments is required; send {} when the command takes none"
+        !is JsonObject -> "arguments must be an object"
+        else -> null
+    }
 }
