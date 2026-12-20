@@ -266,7 +266,8 @@
             "clientId": { "type": "string" },
             "tokenEnvironmentVariable": { "type": "string" },
             "operatorTokenEnvironmentVariable": { "type": "string" },
-            "fingerprint": { "type": "string" }
+            "fingerprint": { "type": "string" },
+            "allowCleartext": { "type": "boolean" }
           }
         },
         "policy": {

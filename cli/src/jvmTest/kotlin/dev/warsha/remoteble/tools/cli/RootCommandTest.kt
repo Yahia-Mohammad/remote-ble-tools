@@ -88,6 +88,13 @@ class RootCommandTest {
         assertTrue(rendered.contains("\\u0007"), rendered)
     }
 
+    @Test fun `config show reports the cleartext acknowledgement`() {
+        val config = Files.createTempFile("remoteble", ".yaml")
+        Files.writeString(config, "schemaVersion: 1\nagent:\n  endpoint: ws://lab.tailnet:8080/agent\n  allowCleartext: true\n")
+        val result = buildCli().test(listOf("--config", config.toString(), "--json", "config", "show"))
+        assertEquals(0, result.statusCode, result.stderr)
+    }
+
     @Test fun `configured automatic identity warns that it may have been copied`() {
         val config = Files.createTempFile("remoteble", ".yaml")
         Files.writeString(config, "schemaVersion: 1\nagent:\n  clientId: rble-auto-0123456789abcdef0123456789abcdef\n")

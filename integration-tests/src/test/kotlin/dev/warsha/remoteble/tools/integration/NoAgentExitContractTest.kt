@@ -6,6 +6,7 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeFalse
 
@@ -60,6 +61,21 @@ class NoAgentExitContractTest {
         assertTrue(result.stdout.contains("\"type\":\"config.show\""), result.stdout)
         assertTrue(result.stdout.contains("\"endpoint\":\"ws://127.0.0.1:$port/agent\""), result.stdout)
         assertTrue(result.stdout.contains("\"clientId\":\"override-client\""), result.stdout)
+    }
+
+    @Test fun `a token sent over ws to a remote host warns once and loopback stays quiet`() {
+        val remote = runCli(closedPort(), listOf("agent", "capabilities"), endpoint = "ws://agent.remoteble.invalid/agent")
+        assertEquals(1, Regex("sent unencrypted to agent\\.remoteble\\.invalid").findAll(remote.stderr).count(), remote.stderr)
+
+        val loopback = runCli(closedPort(), listOf("agent", "capabilities"))
+        assertFalse(loopback.stderr.contains("unencrypted"), loopback.stderr)
+
+        val acknowledged = runCli(
+            closedPort(), listOf("agent", "capabilities"),
+            endpoint = "ws://agent.remoteble.invalid/agent",
+            config = "schemaVersion: 1\nagent:\n  allowCleartext: true\n",
+        )
+        assertFalse(acknowledged.stderr.contains("unencrypted"), acknowledged.stderr)
     }
 
     @Test fun `ordinary commands retain the operating system SIGINT behavior`() {
@@ -135,18 +151,23 @@ class NoAgentExitContractTest {
     /** A port that accepted a bind and was then released: nothing is listening on it. */
     private fun closedPort(): Int = ServerSocket(0).use { it.localPort }
 
-    private fun runCli(port: Int, arguments: List<String>): ProcessResult {
+    private fun runCli(
+        port: Int,
+        arguments: List<String>,
+        endpoint: String = "ws://127.0.0.1:$port/agent",
+        config: String = "schemaVersion: 1\n",
+    ): ProcessResult {
         assumeFalse(System.getProperty("os.name").lowercase().contains("win"), "POSIX-only launcher assertion")
         val launcher = PackagedCli.launcher()
         val logs = Files.createTempDirectory("remoteble-no-agent")
-        val config = logs.resolve("config.yaml")
-        Files.writeString(config, "schemaVersion: 1\n")
+        val configFile = logs.resolve("config.yaml")
+        Files.writeString(configFile, config)
         val process = ProcessBuilder(
-            listOf("java", "-jar", launcher.toString(), "--endpoint", "ws://127.0.0.1:$port/agent") + arguments,
+            listOf("java", "-jar", launcher.toString(), "--endpoint", endpoint) + arguments,
         ).apply {
             // Keep the run off the developer's real configuration, identity, and log directory.
             environment()["REMOTE_BLE_LOG_DIR"] = logs.toString()
-            environment()["REMOTE_BLE_CONFIG"] = config.toString()
+            environment()["REMOTE_BLE_CONFIG"] = configFile.toString()
             environment()["REMOTE_BLE_CLIENT_ID_FILE"] = logs.resolve("client-id").toString()
             environment()["REMOTE_BLE_TOKEN"] = "integration-placeholder"
         }.start()

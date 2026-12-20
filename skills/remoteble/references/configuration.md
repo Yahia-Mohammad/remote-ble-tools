@@ -56,7 +56,7 @@ counts and limits must pass `config validate`.
 
 - Root: `schemaVersion`, `agent`, `defaults`, `policy`, `profiles`.
 - `agent`: `endpoint`, `tokenEnvironmentVariable`, `clientId`,
-  `operatorTokenEnvironmentVariable`, `fingerprint`.
+  `operatorTokenEnvironmentVariable`, `fingerprint`, `allowCleartext`.
 - `defaults`: `scanDuration`, `operationTimeout`, `output`, `logLevel`, `logDirectory`.
 - `policy`: `readOnly`, `maximumWriteBytes`, `maximumNotificationCount`,
   `allowUnboundedStreams`, `writeRules`, `maximumWritesPerWindow`, `writeRateWindow`.
@@ -97,6 +97,11 @@ QR code a phone agent shows). Copy only the host, port and `fp` into configurati
 endpoint is refused. Never replace a pinned fingerprint because a command failed with an identity
 mismatch (exit 4); ask the user to confirm the agent's identity was deliberately reset. The Linux
 native executable cannot use `wss://`; use the JVM distribution there.
+
+A `ws://` endpoint on any host other than loopback sends the token unencrypted, and the CLI warns
+once per run. `agent.allowCleartext: true` silences that warning and encrypts nothing. Setting it is
+the operator's decision about their network (a VPN, tailnet, or SSH tunnel): never set it to make
+the warning go away. Report the warning and suggest `wss://` with a fingerprint instead.
 
 `agent.operatorTokenEnvironmentVariable` names the separate operator credential when operator
 status is explicitly requested; it falls back to `REMOTE_BLE_OPERATOR_TOKEN`. Ordinary and
