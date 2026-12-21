@@ -369,6 +369,13 @@ sent, and the command exits 4 naming both fingerprints. It is not retried: the a
 reset (`--reset-identity`, or a reinstalled phone agent), or another host is answering at its
 address. Pin the new fingerprint only after confirming the reset was intended.
 
+A bearer token sent over `ws://` to anything other than loopback crosses the network unencrypted.
+The CLI still connects — phone agents can run with encryption off, and the Linux native executable
+has no `wss://` — but it prints one warning to stderr per run, naming the host. Set
+`agent.allowCleartext: true` (in the root `agent` block or a profile) only when something else
+already encrypts the link, such as a VPN, a tailnet, or an SSH tunnel; it silences the warning and
+encrypts nothing. No warning is printed when no token is configured.
+
 The JVM distribution and the macOS native executable support `wss://`. The Linux native executables
 cannot open TLS connections and refuse a `wss://` endpoint with exit 7; use the JVM distribution on
 Linux for an encrypted agent.

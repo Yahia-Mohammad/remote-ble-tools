@@ -3,6 +3,9 @@ package dev.warsha.remoteble.tools.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ConfigTest {
     @Test fun `client ids accept copied safe values and reject malformed values`() {
@@ -103,6 +106,42 @@ class ConfigTest {
         assertEquals(base, config.withProfile("lab").copy(agent = config.agent).resolve().agent.fingerprint)
         val override = "sha256:" + "3".repeat(64)
         assertEquals(override, config.resolve(fingerprintOverride = override).agent.fingerprint)
+    }
+
+    @Test fun `a token over ws to a remote host warns and names only the host`() {
+        listOf(
+            "ws://192.0.2.10:8080/agent" to "192.0.2.10",
+            "WS://Lab-Agent.example/agent" to "lab-agent.example",
+            "ws://secret-token@phone.lan:8080/agent" to "phone.lan",
+            "ws://[fd00::1]:8080/agent" to "fd00::1",
+            "ws://127.0.0.1.attacker.example/agent" to "127.0.0.1.attacker.example",
+        ).forEach { (endpoint, host) ->
+            val warning = cleartextTokenWarning(AgentConfig(endpoint = endpoint))
+            assertTrue(warning != null && warning.contains(" to $host."), "$endpoint: $warning")
+            assertFalse(warning.contains("secret-token"), warning)
+        }
+    }
+
+    @Test fun `loopback encrypted and acknowledged endpoints do not warn`() {
+        listOf(
+            "ws://127.0.0.1:8080/agent", "ws://127.10.0.3/agent", "ws://localhost:8080/agent",
+            "ws://agent.localhost/agent", "ws://[::1]:8080/agent", "wss://192.0.2.10:8080/agent",
+            "WSS://agent.example/agent",
+        ).forEach { endpoint -> assertNull(cleartextTokenWarning(AgentConfig(endpoint = endpoint)), endpoint) }
+        assertNull(cleartextTokenWarning(AgentConfig(endpoint = "ws://100.64.0.7/agent", allowCleartext = true)))
+    }
+
+    @Test fun `allowCleartext follows profile precedence`() {
+        val config = FileConfig(
+            agent = AgentConfig(endpoint = "ws://base.lan/agent", allowCleartext = true),
+            profiles = mapOf(
+                "tailnet" to ProfileConfig(agent = AgentProfileConfig(endpoint = "ws://lab.tailnet/agent")),
+                "cafe" to ProfileConfig(agent = AgentProfileConfig(allowCleartext = false)),
+            ),
+        )
+        assertEquals(true, config.withProfile("tailnet").agent.allowCleartext)
+        assertEquals(false, config.withProfile("cafe").agent.allowCleartext)
+        assertEquals(false, FileConfig().agent.allowCleartext)
     }
 
     @Test fun `new automatic identities are opaque random identifiers`() {

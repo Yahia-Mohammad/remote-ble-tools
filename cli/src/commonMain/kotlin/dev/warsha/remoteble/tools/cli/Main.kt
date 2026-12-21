@@ -39,6 +39,7 @@ import dev.warsha.remoteble.tools.core.RemoteBleGateway
 import dev.warsha.remoteble.tools.core.ResolvedConfig
 import dev.warsha.remoteble.tools.core.collectBoundedStream
 import dev.warsha.remoteble.tools.core.base64
+import dev.warsha.remoteble.tools.core.cleartextTokenWarning
 import dev.warsha.remoteble.tools.core.escapeDeviceText
 import dev.warsha.remoteble.tools.core.environmentVariable
 import dev.warsha.remoteble.tools.core.hex
@@ -170,6 +171,7 @@ internal class RootCommand : CliktCommand(
     private var active: EffectiveOptions? = null
     private var outputSequence: Long = 0
     private var copiedIdentityWarningEmitted = false
+    private var cleartextWarningEmitted = false
 
     init {
         versionOption("RemoteBLE CLI $CLI_VERSION")
@@ -253,6 +255,19 @@ internal class RootCommand : CliktCommand(
         return token
     }
 
+    /**
+     * Warns once per process before a bearer token leaves over `ws://` for a non-loopback host.
+     * Only when a token is actually going to be sent: a token-free agent has no credential to expose.
+     */
+    private fun warnIfCleartext(resolved: ResolvedConfig, ordinaryToken: String?, operatorToken: String?) {
+        if (cleartextWarningEmitted) return
+        val ordinary = ordinaryToken ?: environmentVariable(resolved.agent.tokenEnvironmentVariable)
+        if (ordinary.isNullOrBlank() && operatorToken.isNullOrBlank()) return
+        val warning = cleartextTokenWarning(resolved.agent) ?: return
+        cleartextWarningEmitted = true
+        writeStandardError("remoteble: $warning\n".encodeToByteArray())
+    }
+
     fun <T> gateway(operator: Boolean = false, action: suspend (RemoteBleGateway) -> T): T = runBlocking {
         val resolved = resolvedConfig()
         val ordinaryToken = if (options().tokenStdin) readTokenFromStdin() else null
@@ -264,6 +279,7 @@ internal class RootCommand : CliktCommand(
         if (ordinaryToken != null && ordinaryToken == operatorToken) {
             throw CliFailure(ExitCode.USAGE, "operator and ordinary bearer credentials must be distinct")
         }
+        warnIfCleartext(resolved, ordinaryToken, operatorToken)
         val gateway = RemoteBleGateway.open(resolved, ordinaryToken, operatorToken)
         try {
             auditLogger().audit("remote.operation", endpoint = resolved.agent.endpoint, clientId = resolved.agent.clientId, result = "attempt")
@@ -285,6 +301,7 @@ internal class RootCommand : CliktCommand(
         val operatorToken = if (operator) {
             operatorToken(config())
         } else null
+        warnIfCleartext(resolved, ordinaryToken = null, operatorToken = operatorToken)
         RemoteBleGateway.open(resolved, operatorToken = operatorToken)
     }
 
@@ -864,6 +881,7 @@ private class ConfigShowCommand(root: RootCommand) : RootChild(root, "show", "Sh
                 put("tokenEnvironmentVariable", resolved.agent.tokenEnvironmentVariable)
                 put("operatorTokenEnvironmentVariable", resolved.agent.operatorTokenEnvironmentVariable ?: "unset")
                 put("fingerprint", resolved.agent.fingerprint ?: "unset")
+                put("allowCleartext", resolved.agent.allowCleartext)
             })
             put("policy", buildJsonObject {
                 put("readOnly", resolved.policy.readOnly)

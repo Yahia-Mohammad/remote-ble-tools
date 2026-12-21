@@ -13,7 +13,8 @@
         "tokenEnvironmentVariable": { "type": "string" },
         "operatorTokenEnvironmentVariable": { "type": "string" },
         "clientId": { "type": "string", "minLength": 8, "maxLength": 128 },
-        "fingerprint": { "type": "string", "pattern": "^[Ss][Hh][Aa]256:[0-9A-Fa-f]{64}$" }
+        "fingerprint": { "type": "string", "pattern": "^[Ss][Hh][Aa]256:[0-9A-Fa-f]{64}$" },
+        "allowCleartext": { "type": "boolean" }
       }
     },
     "defaults": {

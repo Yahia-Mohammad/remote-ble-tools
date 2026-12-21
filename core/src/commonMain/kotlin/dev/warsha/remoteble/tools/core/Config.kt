@@ -27,6 +27,7 @@ data class AgentProfileConfig(
     val clientId: String? = null,
     val operatorTokenEnvironmentVariable: String? = null,
     val fingerprint: String? = null,
+    val allowCleartext: Boolean? = null,
 )
 
 @Serializable
@@ -55,6 +56,12 @@ data class AgentConfig(
      * certificate authority consulted. Not a secret.
      */
     val fingerprint: String? = null,
+    /**
+     * Silences the warning for a bearer token sent over `ws://` to a host other than loopback.
+     * For networks that already encrypt the link (a VPN, a tailnet, an SSH tunnel); it does not
+     * encrypt anything itself.
+     */
+    val allowCleartext: Boolean = false,
 )
 
 @Serializable
@@ -111,6 +118,7 @@ private fun AgentProfileConfig.mergeOnto(base: AgentConfig) = AgentConfig(
     clientId = clientId ?: base.clientId,
     operatorTokenEnvironmentVariable = operatorTokenEnvironmentVariable ?: base.operatorTokenEnvironmentVariable,
     fingerprint = fingerprint ?: base.fingerprint,
+    allowCleartext = allowCleartext ?: base.allowCleartext,
 )
 
 private fun DefaultsProfileConfig.mergeOnto(base: DefaultsConfig) = DefaultsConfig(
@@ -182,4 +190,41 @@ fun validateEndpointPin(agent: AgentConfig) {
     if (agent.fingerprint != null && !agent.endpoint.trim().startsWith("wss://", ignoreCase = true)) {
         throw CliFailure(ExitCode.USAGE, "agent.fingerprint pins a wss:// agent, but the endpoint is ${agent.endpoint}")
     }
+}
+
+/**
+ * The warning owed when a bearer token is about to cross the network unencrypted, or `null` when
+ * the endpoint is `wss://`, is loopback, or [AgentConfig.allowCleartext] says the network already
+ * protects it. Names only the host: the endpoint itself may carry credentials.
+ *
+ * A warning rather than a refusal: phone agents can run with encryption off, the Linux native
+ * executable cannot open `wss://` at all, and `ws://` across a tailnet or tunnel is already
+ * encrypted by the network.
+ */
+fun cleartextTokenWarning(agent: AgentConfig): String? {
+    if (agent.allowCleartext || agent.endpoint.trim().startsWith("wss://", ignoreCase = true)) return null
+    val host = endpointHost(agent.endpoint)
+    if (host != null && isLoopbackHost(host)) return null
+    return "warning: the agent token is sent unencrypted to ${host ?: "the configured endpoint"}. " +
+        "Use a wss:// endpoint with agent.fingerprint (on Linux, the JVM distribution supports wss://), " +
+        "or set agent.allowCleartext: true if a VPN, tailnet, or SSH tunnel already encrypts this link."
+}
+
+/** The host of a `scheme://[userinfo@]host[:port]/...` endpoint, lower-cased and unbracketed. */
+internal fun endpointHost(endpoint: String): String? {
+    val afterScheme = endpoint.trim().substringAfter("://", missingDelimiterValue = "")
+    val authority = afterScheme.takeWhile { it != '/' && it != '?' && it != '#' }.substringAfterLast('@')
+    val host = if (authority.startsWith('[')) {
+        authority.substringAfter('[').substringBefore(']', missingDelimiterValue = "")
+    } else {
+        authority.substringBefore(':')
+    }
+    return host.lowercase().takeIf { it.isNotEmpty() }
+}
+
+internal fun isLoopbackHost(host: String): Boolean {
+    if (host == "localhost" || host.endsWith(".localhost")) return true
+    if (host == "::1" || host == "0:0:0:0:0:0:0:1") return true
+    val octets = host.split('.')
+    return octets.size == 4 && octets[0] == "127" && octets.all { octet -> octet.toIntOrNull()?.let { it in 0..255 } == true }
 }
